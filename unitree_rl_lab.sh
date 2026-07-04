@@ -62,6 +62,7 @@ _ut_setup_conda_env() {
 case "$1" in
     -i|--install)
         git lfs install # ensure git lfs is installed
+        pip install -e ${UNITREE_RL_LAB_PATH}/ddp-rsl-rl/rsl_rl
         pip install -e ${UNITREE_RL_LAB_PATH}/source/unitree_rl_lab/
         _ut_setup_conda_env
         activate-global-python-argcomplete
@@ -77,6 +78,10 @@ case "$1" in
     -t|--train)
         shift
         ${python_exe} ${UNITREE_RL_LAB_PATH}/scripts/rsl_rl/train.py --headless "$@"
+        ;;
+    -mt|--multi-train|--distributed-train)
+        shift
+        ${UNITREE_RL_LAB_PATH}/scripts/rsl_rl/train_multi_gpu.sh "$@"
         ;;
     *) # unknown option
         ;;

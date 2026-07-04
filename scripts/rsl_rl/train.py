@@ -117,6 +117,21 @@ torch.backends.cudnn.deterministic = False
 torch.backends.cudnn.benchmark = False
 
 
+def _is_main_process() -> bool:
+    """Return True for single-GPU runs and for rank 0 in torch distributed runs."""
+    return int(os.environ.get("RANK", "0")) == 0
+
+
+def _distributed_barrier() -> None:
+    if torch.distributed.is_available() and torch.distributed.is_initialized():
+        torch.distributed.barrier()
+
+
+def _destroy_distributed_process_group() -> None:
+    if torch.distributed.is_available() and torch.distributed.is_initialized():
+        torch.distributed.destroy_process_group()
+
+
 @hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
     """Train with RSL-RL agent."""
@@ -166,7 +181,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
 
     # wrap for video recording
-    if args_cli.video:
+    if args_cli.video and _is_main_process():
         video_kwargs = {
             "video_folder": os.path.join(log_dir, "videos", "train"),
             "step_trigger": lambda step: step % args_cli.video_interval == 0,
@@ -190,21 +205,25 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         # load previously trained model
         runner.load(resume_path)
 
-    # dump the configuration into log-directory
-    dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
-    dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
-    export_deploy_cfg(env.unwrapped, log_dir)
-    # copy the environment configuration file to the log directory
-    shutil.copy(
-        inspect.getfile(env_cfg.__class__),
-        os.path.join(log_dir, "params", os.path.basename(inspect.getfile(env_cfg.__class__))),
-    )
+    if not runner.disable_logs:
+        # dump the configuration into log-directory
+        dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
+        dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+        export_deploy_cfg(env.unwrapped, log_dir)
+        # copy the environment configuration file to the log directory
+        shutil.copy(
+            inspect.getfile(env_cfg.__class__),
+            os.path.join(log_dir, "params", os.path.basename(inspect.getfile(env_cfg.__class__))),
+        )
+    _distributed_barrier()
 
     # run training
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
 
     # close the simulator
     env.close()
+    _distributed_barrier()
+    _destroy_distributed_process_group()
 
 
 if __name__ == "__main__":

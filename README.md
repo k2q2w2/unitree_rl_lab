@@ -77,6 +77,13 @@ Currently supports Unitree **Go2**, **H1** and **G1-29dof** robots.
     # same as
     python scripts/rsl_rl/train.py --headless --task Unitree-G1-29dof-Velocity
     ```
+  - Multi-GPU training:
+
+    ```bash
+    ./unitree_rl_lab.sh -mt --num_gpus 2 --task Unitree-G1-29dof-Velocity
+    # same as
+    NUM_GPUS=2 scripts/rsl_rl/train_multi_gpu.sh --task Unitree-G1-29dof-Velocity
+    ```
   - Inference with a trained agent:
 
     ```bash
